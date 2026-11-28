@@ -43,12 +43,25 @@ export class DeliverySheetGenerator {
     // Volumes no fim da descrição do produto, nos romaneios de entrega e de montagem (pedido do
     // dono em 28/11/2026, no lugar da coluna Vol desfeita em 19/11). Mesmo número da conferência:
     // quantidade_volumes do ERP, gravado em quantity. Retirada não mostra.
-    const withVolumes = (description: string, item: any): string => {
-      if (isPickupSheet) return description;
+    // Os volumes saem em negrito e itálico (pedido do dono em 28/11/2026). Ficam sempre juntos,
+    // no fim da última linha da descrição, ou numa linha própria se não couberem nela.
+    const helveticaBoldObliqueFont = await pdfDoc.embedFont(StandardFonts.HelveticaBoldOblique);
+    const volumesTag = (item: any): string | null => {
+      if (isPickupSheet) return null;
       const raw = item?.quantity ?? item?.volumes_per_unit;
       const volumes = Number(raw);
-      if (raw == null || raw === '' || !Number.isFinite(volumes) || volumes <= 0) return description;
-      return `${description} - ${volumes} VOL`;
+      if (raw == null || raw === '' || !Number.isFinite(volumes) || volumes <= 0) return null;
+      return `${volumes} VOL`;
+    };
+    const productCell = (description: string, item: any, maxWidth: number) => {
+      const lines = this.wrapText(description, maxWidth, helveticaFont, 9);
+      const tag = volumesTag(item);
+      if (!tag) return { lines, tag: null as string | null, tagOnOwnLine: false };
+      const last = lines.length ? lines[lines.length - 1] : '';
+      const lastWidth = last ? this.textWidth(`${last} - `, helveticaFont, 9) : 0;
+      const tagWidth = this.textWidth(tag, helveticaBoldObliqueFont, 9);
+      const tagOnOwnLine = !!last && lastWidth + tagWidth > maxWidth;
+      return { lines: tagOnOwnLine || !lines.length ? [...lines, ''] : lines, tag, tagOnOwnLine };
     };
     const isAssemblyItem = (it: any): boolean => {
       const v1 = String(it?.has_assembly ?? '').toLowerCase();
@@ -224,8 +237,8 @@ export class DeliverySheetGenerator {
       for (const it of (itemsPre.length ? itemsPre : [{} as any])) {
         const produtoNomePre = String((it as any).name || '');
         const colorStrPre = String((it as any).color || '');
-        const produtoFmtPre = withVolumes(colorStrPre ? `${produtoNomePre} - ${colorStrPre}` : produtoNomePre, it);
-        const productLinesPre = this.wrapText(produtoFmtPre, colsPre[1] - 8, helveticaFont, 9);
+        const produtoFmtPre = colorStrPre ? `${produtoNomePre} - ${colorStrPre}` : produtoNomePre;
+        const productLinesPre = productCell(produtoFmtPre, it, colsPre[1] - 8).lines;
 
         // local (precompute same as render)
         let localPre = String(it?.location || '');
@@ -480,8 +493,9 @@ export class DeliverySheetGenerator {
         };
         const local = resolveLocal();
         const produto = String(it.name ?? '');
-        const produtoFmt = withVolumes(color ? `${produto} - ${color}` : produto, it);
-        const productLines = this.wrapText(produtoFmt, cols[1] - 8, helveticaFont, 9);
+        const produtoFmt = color ? `${produto} - ${color}` : produto;
+        const productCellData = productCell(produtoFmt, it, cols[1] - 8);
+        const productLines = productCellData.lines;
         const localLines = this.wrapText(String(local || ''), cols[2] - 8, helveticaFont, 9);
         const marcaLines = this.wrapText(String(marca || ''), cols[5] - 8, helveticaFont, 9);
         const lineH = 11;
@@ -493,6 +507,13 @@ export class DeliverySheetGenerator {
         xx += cols[0];
 
         productLines.forEach((pl, pi) => { this.drawText(page, pl, xx, hy - pi * lineH, { font: helveticaFont, size: 9, color: { r: 0, g: 0, b: 0 } }); });
+        if (productCellData.tag) {
+          const tagLine = productLines.length - 1;
+          const before = productCellData.tagOnOwnLine || !productLines[tagLine] ? '' : `${productLines[tagLine]} - `;
+          const tagX = xx + (before ? this.textWidth(before, helveticaFont, 9) : 0);
+          if (before) this.drawText(page, ' - ', tagX - this.textWidth(' - ', helveticaFont, 9), hy - tagLine * lineH, { font: helveticaFont, size: 9, color: { r: 0, g: 0, b: 0 } });
+          this.drawText(page, productCellData.tag, tagX, hy - tagLine * lineH, { font: helveticaBoldObliqueFont, size: 9, color: { r: 0, g: 0, b: 0 } });
+        }
         xx += cols[1];
 
         localLines.forEach((ll, li) => { this.drawText(page, ll, xx, hy - li * lineH, { font: helveticaFont, size: 9, color: { r: 0, g: 0, b: 0 } }); });
@@ -622,6 +643,10 @@ export class DeliverySheetGenerator {
   // Use centralized sanitization from pdfTextSanitizer.ts
   private static fitText(text: string, maxWidth: number, font: any, size: number): string {
     return fitTextSafe(this.normalizeLegacyText(text), maxWidth, font, size);
+  }
+
+  private static textWidth(text: string, font: any, size: number): number {
+    return font.widthOfTextAtSize(sanitizePdfText(this.normalizeLegacyText(text)), size);
   }
 
   // Use centralized sanitization from pdfTextSanitizer.ts
