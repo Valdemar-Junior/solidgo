@@ -2592,12 +2592,27 @@ function RouteCreationContent() {
       ] = await Promise.all([
         // Orders (pending or returned OR assigned) - EXCLUINDO BLOQUEADOS
         // OTIMIZAÃ‡ÃƒO: Excluindo colunas pesadas (danfe_base64=88MB, xml_documento, raw_json, return_nfe_xml, return_danfe_base64)
-        supabase
-          .from('orders')
-          .select('id, order_id_erp, customer_name, phone, address_json, items_json, status, created_at, updated_at, filial_venda, data_venda, previsao_entrega, tem_frete_full, observacoes_publicas, observacoes_internas, customer_cpf, vendedor_nome, return_flag, last_return_reason, last_return_notes, brand, department, service_type, erp_status, blocked_at, blocked_reason, requires_pickup, pickup_created_at, return_nfe_number, return_nfe_key, return_date, return_type, import_source, previsao_montagem, product_group, product_subgroup, danfe_gerada_em, requires_store_release, store_release_status, raw_operacoes:raw_json->>operacoes, raw_lancamento_venda:raw_json->>lancamento_venda')
-          .in('status', ['pending', 'returned', 'assigned'])
-          .is('blocked_at', null)  // SÃ³ pedidos NÃƒO bloqueados
-          .order('created_at', { ascending: false }),
+        // A fila passa de 1000 pedidos (1308 em 30/11/2026) e o Supabase devolve no maximo
+        // 1000 por consulta, cortando o resto sem erro: os pedidos MAIS ANTIGOS sumiam da
+        // Gestao de Entregas (caso 75341). Por isso a fila e buscada em paginas de 1000.
+        (async () => {
+          const PAGE_SIZE = 1000;
+          const all: any[] = [];
+          for (let from = 0; ; from += PAGE_SIZE) {
+            const { data, error } = await supabase
+              .from('orders')
+              .select('id, order_id_erp, customer_name, phone, address_json, items_json, status, created_at, updated_at, filial_venda, data_venda, previsao_entrega, tem_frete_full, observacoes_publicas, observacoes_internas, customer_cpf, vendedor_nome, return_flag, last_return_reason, last_return_notes, brand, department, service_type, erp_status, blocked_at, blocked_reason, requires_pickup, pickup_created_at, return_nfe_number, return_nfe_key, return_date, return_type, import_source, previsao_montagem, product_group, product_subgroup, danfe_gerada_em, requires_store_release, store_release_status, raw_operacoes:raw_json->>operacoes, raw_lancamento_venda:raw_json->>lancamento_venda')
+              .in('status', ['pending', 'returned', 'assigned'])
+              .is('blocked_at', null)  // So pedidos NAO bloqueados
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: true })
+              .range(from, from + PAGE_SIZE - 1);
+            if (error) return { data: null, error };
+            all.push(...(data || []));
+            if (!data || data.length < PAGE_SIZE) break;
+          }
+          return { data: all, error: null };
+        })(),
 
         // Vehicles
         supabase
