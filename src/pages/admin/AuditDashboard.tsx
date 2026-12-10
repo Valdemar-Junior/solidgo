@@ -978,7 +978,7 @@ export default function AuditDashboard() {
         setActiveCheck('stuck');
         const { data: stuckData } = await supabase
             .from('orders')
-            .select('id, order_id_erp, customer_name, status, route_orders!inner(route_id, status, route:routes(name, status))')
+            .select('id, order_id_erp, customer_name, status, route_orders!inner(id, route_id, status, route:routes(name, status, completed_at))')
             .eq('status', 'assigned');
 
         // Filtrar no frontend para extrair apenas os perfeitamente "travados"
@@ -1135,15 +1135,81 @@ export default function AuditDashboard() {
         }
     };
 
-    const resolveStuckOrder = async (orderId: string, resolution: 'delivered' | 'returned') => {
+    // Pedido travado = pedido "Em Rota" cuja rota já foi finalizada com ele ainda
+    // pendente na rota (ex.: celular finalizou offline e a entrega não subiu).
+    // A correção precisa acontecer em route_orders, não só em orders: é de lá que
+    // vêm os números do card da rota, e o gatilho trigger_sync_route_to_order
+    // leva o status para orders. Corrigir só orders deixava a rota com
+    // "pendentes" para sempre e a montagem nunca era gerada.
+    const resolveStuckOrder = async (item: any, resolution: 'delivered' | 'returned') => {
+        const orderId = String(item?.id || '');
+        if (!orderId) return;
+
+        const stuckRouteOrders = (item?.route_orders || []).filter((ro: any) =>
+            ro?.status === 'pending' && ro?.route?.status === 'completed'
+        );
+
         try {
             if (resolution === 'delivered') {
-                const { error } = await supabase.from('orders').update({ status: 'delivered', return_flag: false }).eq('id', orderId);
+                if (!window.confirm(`Confirmar que o pedido ${item.order_id_erp} foi ENTREGUE?`)) return;
+
+                for (const ro of stuckRouteOrders) {
+                    const { data: updated, error } = await supabase
+                        .from('route_orders')
+                        .update({
+                            status: 'delivered',
+                            delivered_at: ro.route?.completed_at || new Date().toISOString(),
+                        })
+                        .eq('id', ro.id)
+                        .eq('status', 'pending')
+                        .select('id');
+                    if (error) throw error;
+                    if (!updated || updated.length === 0) {
+                        throw new Error('Sem permissão para alterar a rota deste pedido (nenhuma linha alterada).');
+                    }
+                }
+
+                // O gatilho já faz isto; repetir garante o pedido mesmo sem linha de rota pendente.
+                const { error } = await supabase
+                    .from('orders')
+                    .update({ status: 'delivered', return_flag: false })
+                    .eq('id', orderId);
                 if (error) throw error;
-                toast.success(`Pedido marcado como ENTREGUE.`);
+
+                // A finalização da rota não gerou montagem para este pedido, porque
+                // ele estava pendente. Gera agora pela mesma função do banco.
+                try {
+                    const result = await syncAssemblyProductsForOrder(orderId);
+                    if (result.inserted_products > 0) {
+                        toast.success(`Pedido ENTREGUE e ${result.inserted_products} montagem(ns) gerada(s).`);
+                    } else {
+                        toast.success('Pedido marcado como ENTREGUE.');
+                    }
+                } catch (assemblyError) {
+                    console.error('[Auditoria] Falha ao gerar montagem do pedido travado:', assemblyError);
+                    toast.warning('Pedido ENTREGUE, mas a montagem não foi gerada. Confira em "Montagem Pendente".');
+                }
             } else {
                 const reason = prompt("Motivo da devolução:");
                 if (!reason) return;
+                const returnedAt = new Date().toISOString();
+
+                // Primeiro a rota (o gatilho deixa o pedido "Em Rota" com a marca de
+                // retorno), depois o pedido é liberado para nova roteirização, como
+                // na finalização da rota.
+                for (const ro of stuckRouteOrders) {
+                    const { data: updated, error } = await supabase
+                        .from('route_orders')
+                        .update({ status: 'returned', returned_at: returnedAt, return_reason: reason })
+                        .eq('id', ro.id)
+                        .eq('status', 'pending')
+                        .select('id');
+                    if (error) throw error;
+                    if (!updated || updated.length === 0) {
+                        throw new Error('Sem permissão para alterar a rota deste pedido (nenhuma linha alterada).');
+                    }
+                }
+
                 const { error } = await supabase.from('orders').update({
                     status: 'pending',
                     return_flag: true,
@@ -1155,8 +1221,8 @@ export default function AuditDashboard() {
 
             runChecks();
             if (activeCheck === 'stuck') showStuckOrders();
-        } catch (err) {
-            toast.error("Erro ao atualizar pedido");
+        } catch (err: any) {
+            toast.error(`Erro ao atualizar pedido: ${err?.message || err}`);
             console.error(err);
         }
     };
@@ -2065,13 +2131,13 @@ export default function AuditDashboard() {
                                                                                 </button>
                                                                             )}
                                                                             <button
-                                                                                onClick={() => resolveStuckOrder(item.id, 'delivered')}
+                                                                                onClick={() => resolveStuckOrder(item, 'delivered')}
                                                                                 className="px-3 py-1.5 bg-green-50 text-green-700 rounded-md hover:bg-green-100 border border-green-200 text-sm font-medium"
                                                                             >
                                                                                 Confirmar Entrega
                                                                             </button>
                                                                             <button
-                                                                                onClick={() => resolveStuckOrder(item.id, 'returned')}
+                                                                                onClick={() => resolveStuckOrder(item, 'returned')}
                                                                                 className="px-3 py-1.5 bg-amber-50 text-amber-700 rounded-md hover:bg-amber-100 border border-amber-200 text-sm font-medium"
                                                                             >
                                                                                 Devolução
