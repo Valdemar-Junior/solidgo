@@ -584,7 +584,8 @@ function RouteCreationContent() {
         // Address
         const str = (addr as any)?.street || raw?.destinatario_endereco || '';
         const num = (addr as any)?.number || raw?.destinatario_numero || '';
-        v['endereco'] = `${str}, ${num}`;
+        const compl = String((addr as any)?.complement || raw?.destinatario_complemento || '').trim();
+        v['endereco'] = [str, num, compl].filter(Boolean).join(', ');
 
         // Other locations
         // Logic for otherLocs 

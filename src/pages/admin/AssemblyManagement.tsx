@@ -2135,7 +2135,7 @@ function AssemblyManagementContent() {
       const obsInternas = order?.observacoes_internas || raw?.observacoes_internas || '-';
       const cidade = addr.city || '-';
       const bairro = addr.neighborhood || '-';
-      const endereco = [addr.street, addr.number, addr.complement].filter(Boolean).join(', ') || '-';
+      const endereco = [addr.street, addr.number, addr.complement || raw?.destinatario_complemento].filter(Boolean).join(', ') || '-';
       const selected = selectedOrders.has(orderId);
       const prazoStatus = getPrazoStatusForOrder(order);
       const cpf = normalizeCpf(order?.customer_cpf);

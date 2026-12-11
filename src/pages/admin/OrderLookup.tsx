@@ -1441,7 +1441,11 @@ export default function OrderLookup() {
                 })()}
                 <div className="mt-2 text-sm text-gray-600 flex items-start gap-2">
                   <MapPin className="h-4 w-4 text-gray-400 mt-0.5" />
-                  <span>{selectedOrder.address_json?.street}, {selectedOrder.address_json?.neighborhood} - {selectedOrder.address_json?.city}</span>
+                  <span>
+                    {selectedOrder.address_json?.street}
+                    {selectedOrder.address_json?.complement ? `, ${selectedOrder.address_json.complement}` : ''}
+                    , {selectedOrder.address_json?.neighborhood} - {selectedOrder.address_json?.city}
+                  </span>
                 </div>
                 <div className="mt-3 flex gap-2 flex-wrap text-xs">
                   {selectedOrder.return_flag && (
