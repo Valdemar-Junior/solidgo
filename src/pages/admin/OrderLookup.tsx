@@ -939,7 +939,12 @@ export default function OrderLookup() {
 
     if (status === 'completed') return 'completed';
     if (status === 'cancelled') return 'cancelled';
-    if (firstAssembly.assembly_route_id || (firstAssembly as any).assembly_route?.id) return 'in_route';
+    if (firstAssembly.assembly_route_id || (firstAssembly as any).assembly_route?.id) {
+      // Rota criada mas o montador ainda nao saiu = em programacao
+      const routeStatus = String((firstAssembly as any).assembly_route?.status || '').toLowerCase();
+      if (routeStatus === 'pending') return 'scheduled';
+      return 'in_route';
+    }
     return 'none';
   }, [assemblies]);
 
@@ -1243,6 +1248,7 @@ export default function OrderLookup() {
 
   const statusLabelMontagem: Record<string, string> = {
     pending: 'Aguardando rota',
+    scheduled: 'Em programação',
     assigned: 'Em rota',
     in_progress: 'Em rota',
     in_route: 'Em rota',
