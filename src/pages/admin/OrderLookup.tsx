@@ -1902,6 +1902,13 @@ export default function OrderLookup() {
 
                         <p className="text-xs font-medium text-gray-700 mt-2 mb-1">{ap.product_name || 'Produto não identificado'}</p>
                         <p className="text-xs text-gray-500">Montador: {ap.assembly_route?.assembler?.name || '-'}</p>
+                        {String((ap.assembly_route as any)?.observations || '').trim() && (
+                          <div className="mt-2 p-2 rounded-lg border border-amber-200 bg-amber-50">
+                            <p className="text-xs text-amber-800 whitespace-pre-wrap break-words">
+                              <span className="font-semibold">Obs. da rota:</span> {String((ap.assembly_route as any).observations).trim()}
+                            </p>
+                          </div>
+                        )}
 
                         {ap.status === 'completed' ? (
                           <p className="text-xs text-green-600 font-medium">Montado em: {formatDate(ap.completion_date || ap.assembly_date || ap.updated_at)}</p>
