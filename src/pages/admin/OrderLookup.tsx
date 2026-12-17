@@ -948,6 +948,12 @@ export default function OrderLookup() {
     return 'none';
   }, [assemblies]);
 
+  // Observacao da rota do romaneio mais recente (o mesmo que define o status do card)
+  const assemblyRouteObservation = useMemo(() => {
+    if (!assemblies.length) return '';
+    return String((assemblies[0] as any).assembly_route?.observations || '').trim();
+  }, [assemblies]);
+
   const formatDate = (d?: string | null) => {
     if (!d) return '-';
     const dt = new Date(d);
@@ -1874,6 +1880,13 @@ export default function OrderLookup() {
                     </p>
                   </div>
                 </div>
+                {assemblyRouteObservation && (
+                  <div className="mb-3 p-2 rounded-lg border border-amber-200 bg-amber-50">
+                    <p className="text-xs text-amber-800 whitespace-pre-wrap break-words">
+                      <span className="font-semibold">Obs. da rota:</span> {assemblyRouteObservation}
+                    </p>
+                  </div>
+                )}
                 {assemblies.length === 0 ? (
                   <p className="text-sm text-gray-500">Nenhum romaneio de montagem.</p>
                 ) : (
@@ -1902,13 +1915,6 @@ export default function OrderLookup() {
 
                         <p className="text-xs font-medium text-gray-700 mt-2 mb-1">{ap.product_name || 'Produto não identificado'}</p>
                         <p className="text-xs text-gray-500">Montador: {ap.assembly_route?.assembler?.name || '-'}</p>
-                        {String((ap.assembly_route as any)?.observations || '').trim() && (
-                          <div className="mt-2 p-2 rounded-lg border border-amber-200 bg-amber-50">
-                            <p className="text-xs text-amber-800 whitespace-pre-wrap break-words">
-                              <span className="font-semibold">Obs. da rota:</span> {String((ap.assembly_route as any).observations).trim()}
-                            </p>
-                          </div>
-                        )}
 
                         {ap.status === 'completed' ? (
                           <p className="text-xs text-green-600 font-medium">Montado em: {formatDate(ap.completion_date || ap.assembly_date || ap.updated_at)}</p>
